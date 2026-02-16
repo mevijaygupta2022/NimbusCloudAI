@@ -1,0 +1,66 @@
+# All services use the same network so frontend can reach backend at http://backend:8000.
+# From your browser you cannot open http://backend:8000 (that hostname is only inside Docker).
+# Use http://localhost:8080 for the backend and http://localhost:8501 for the frontend.
+
+services:
+  db:
+    image: postgres:15
+    container_name: saas_postgres
+    networks:
+      - app
+    restart: always
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: secretpassword
+      POSTGRES_DB: saas_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin -d saas_db"]
+      interval: 2s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  backend:
+    build: ./backend
+    container_name: saas_backend
+    networks:
+      - app
+    ports:
+      - "8080:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      - DATABASE_URL=postgresql://admin:secretpassword@db:5432/saas_db
+    volumes:
+      - ./backend:/app
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")' || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+      start_period: 20s
+
+  frontend:
+    build: ./frontend
+    container_name: saas_frontend
+    networks:
+      - app
+    ports:
+      - "8501:8501"
+    depends_on:
+      backend:
+        condition: service_healthy
+    volumes:
+      - ./frontend:/app
+
+networks:
+  app:
+    name: saas-app-network
+
+volumes:
+  postgres_data:
